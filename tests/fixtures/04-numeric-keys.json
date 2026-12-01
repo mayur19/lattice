@@ -1,0 +1,26 @@
+{
+  "name": "numeric-keys",
+  "description": "Numbers are one symbol whatever their text: 1 and 1.0 match, 03 and 3 match. The symbol keeps the first text loaded.",
+  "tables": [
+    {"name": "Items", "fields": ["ItemNo", "Name"], "rows": [
+      ["1", "Bolt"],
+      ["2", "Nut"],
+      ["03", "Washer"]
+    ]},
+    {"name": "Orders", "fields": ["ItemNo", "Qty"], "rows": [
+      ["1.0", "5"],
+      ["3", "7"],
+      ["2", "5"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [{"op": "select", "field": "Qty", "values": ["5"]}], "expect": {
+      "ItemNo": "1:P 2:P 03:X",
+      "Name": "Bolt:P Nut:P Washer:X",
+      "Qty": "5:S 7:A"}},
+    {"ops": [{"op": "select", "field": "ItemNo", "values": ["3"]}], "expect": {
+      "ItemNo": "1:A 2:A 03:E",
+      "Name": "Bolt:X Nut:X Washer:X",
+      "Qty": "5:E 7:A"}}
+  ]
+}

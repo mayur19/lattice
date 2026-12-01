@@ -1,0 +1,42 @@
+{
+  "name": "single-table",
+  "description": "One table. Selected, possible, alternative, selected-excluded and excluded states, toggling into an empty result, select-excluded and clear-all.",
+  "tables": [
+    {"name": "Sales", "fields": ["Region", "Product", "Year"], "rows": [
+      ["North", "Apple", "2021"],
+      ["North", "Pear", "2022"],
+      ["South", "Apple", "2022"],
+      ["East", "Plum", "2021"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [], "expect": {
+      "Region": "North:P South:P East:P",
+      "Product": "Apple:P Pear:P Plum:P",
+      "Year": "2021:P 2022:P"}},
+    {"ops": [{"op": "select", "field": "Region", "values": ["North"]}], "expect": {
+      "Region": "North:S South:A East:A",
+      "Product": "Apple:P Pear:P Plum:X",
+      "Year": "2021:P 2022:P"}},
+    {"ops": [{"op": "select", "field": "Product", "values": ["Apple"]}], "expect": {
+      "Region": "North:S South:A East:X",
+      "Product": "Apple:S Pear:A Plum:X",
+      "Year": "2021:P 2022:X"}},
+    {"ops": [{"op": "toggle", "field": "Year", "values": ["2022"]}], "expect": {
+      "Region": "North:E South:A East:X",
+      "Product": "Apple:E Pear:A Plum:X",
+      "Year": "2021:A 2022:E"}},
+    {"ops": [{"op": "clear", "field": "Product"}], "expect": {
+      "Region": "North:S South:A East:X",
+      "Product": "Apple:X Pear:P Plum:X",
+      "Year": "2021:A 2022:S"}},
+    {"ops": [{"op": "select-excluded", "field": "Region"}], "expect": {
+      "Region": "North:A South:S East:E",
+      "Product": "Apple:P Pear:X Plum:X",
+      "Year": "2021:A 2022:S"}},
+    {"ops": [{"op": "clear-all"}], "expect": {
+      "Region": "North:P South:P East:P",
+      "Product": "Apple:P Pear:P Plum:P",
+      "Year": "2021:P 2022:P"}}
+  ]
+}

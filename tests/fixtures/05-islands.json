@@ -1,0 +1,24 @@
+{
+  "name": "islands",
+  "description": "Two tables with no common field. Selections never cross from one to the other.",
+  "tables": [
+    {"name": "Shapes", "fields": ["Color", "Shape"], "rows": [
+      ["red", "circle"],
+      ["blue", "square"]
+    ]},
+    {"name": "Sizes", "fields": ["Size"], "rows": [
+      ["S"],
+      ["M"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [{"op": "select", "field": "Color", "values": ["red"]}], "expect": {
+      "Color": "red:S blue:A",
+      "Shape": "circle:P square:X",
+      "Size": "S:P M:P"}},
+    {"ops": [{"op": "select", "field": "Size", "values": ["M"]}], "expect": {
+      "Color": "red:S blue:A",
+      "Shape": "circle:P square:X",
+      "Size": "S:A M:S"}}
+  ]
+}

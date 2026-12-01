@@ -1,0 +1,43 @@
+{
+  "name": "chain",
+  "description": "Countries, Customers and Orders in a chain, with selections at both ends. Rui has no orders; order 4 belongs to Zed, who is not a customer.",
+  "tables": [
+    {"name": "Countries", "fields": ["Country", "Continent"], "rows": [
+      ["NL", "Europe"],
+      ["JP", "Asia"],
+      ["BR", "America"]
+    ]},
+    {"name": "Customers", "fields": ["Cust", "Country"], "rows": [
+      ["Ann", "NL"],
+      ["Ken", "JP"],
+      ["Lia", "NL"],
+      ["Rui", "BR"]
+    ]},
+    {"name": "Orders", "fields": ["Order", "Cust", "Product"], "rows": [
+      ["1", "Ann", "Tea"],
+      ["2", "Ken", "Tea"],
+      ["3", "Lia", "Mug"],
+      ["4", "Zed", "Mug"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [{"op": "select", "field": "Continent", "values": ["Europe"]}, {"op": "select", "field": "Product", "values": ["Tea"]}], "expect": {
+      "Country": "NL:P JP:X BR:X",
+      "Continent": "Europe:S Asia:A America:X",
+      "Cust": "Ann:P Ken:X Lia:X Rui:X Zed:X",
+      "Order": "1:P 2:X 3:X 4:X",
+      "Product": "Tea:S Mug:A"}},
+    {"ops": [{"op": "select-possible", "field": "Cust"}], "expect": {
+      "Country": "NL:P JP:X BR:X",
+      "Continent": "Europe:S Asia:X America:X",
+      "Cust": "Ann:S Ken:X Lia:X Rui:X Zed:X",
+      "Order": "1:P 2:X 3:X 4:X",
+      "Product": "Tea:S Mug:X"}},
+    {"ops": [{"op": "clear", "field": "Product"}], "expect": {
+      "Country": "NL:P JP:X BR:X",
+      "Continent": "Europe:S Asia:X America:X",
+      "Cust": "Ann:S Ken:X Lia:A Rui:X Zed:X",
+      "Order": "1:P 2:X 3:X 4:X",
+      "Product": "Tea:P Mug:X"}}
+  ]
+}

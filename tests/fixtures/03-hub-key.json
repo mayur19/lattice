@@ -1,0 +1,54 @@
+{
+  "name": "hub-key",
+  "description": "Store is a key shared by three tables. S3 exists only in Stores, S4 only in Sales and S5 only in Targets.",
+  "tables": [
+    {"name": "Stores", "fields": ["Store", "Region"], "rows": [
+      ["S1", "North"],
+      ["S2", "South"],
+      ["S3", "North"]
+    ]},
+    {"name": "Sales", "fields": ["Store", "Month"], "rows": [
+      ["S1", "Jan"],
+      ["S1", "Feb"],
+      ["S2", "Jan"],
+      ["S4", "Mar"]
+    ]},
+    {"name": "Targets", "fields": ["Store", "Goal"], "rows": [
+      ["S1", "100"],
+      ["S2", "200"],
+      ["S5", "300"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [{"op": "select", "field": "Region", "values": ["North"]}], "expect": {
+      "Store": "S1:P S2:X S3:P S4:X S5:X",
+      "Region": "North:S South:A",
+      "Month": "Jan:P Feb:P Mar:X",
+      "Goal": "100:P 200:X 300:X"}},
+    {"ops": [{"op": "select", "field": "Month", "values": ["Jan"]}], "expect": {
+      "Store": "S1:P S2:X S3:X S4:X S5:X",
+      "Region": "North:S South:A",
+      "Month": "Jan:S Feb:A Mar:X",
+      "Goal": "100:P 200:X 300:X"}},
+    {"ops": [{"op": "toggle", "field": "Month", "values": ["Mar"]}], "expect": {
+      "Store": "S1:P S2:X S3:X S4:X S5:X",
+      "Region": "North:S South:A",
+      "Month": "Jan:S Feb:A Mar:E",
+      "Goal": "100:P 200:X 300:X"}},
+    {"ops": [{"op": "clear", "field": "Region"}], "expect": {
+      "Store": "S1:P S2:P S3:X S4:P S5:X",
+      "Region": "North:P South:P",
+      "Month": "Jan:S Feb:A Mar:S",
+      "Goal": "100:P 200:P 300:X"}},
+    {"ops": [{"op": "select", "field": "Goal", "values": ["300"]}], "expect": {
+      "Store": "S1:X S2:X S3:X S4:X S5:X",
+      "Region": "North:X South:X",
+      "Month": "Jan:E Feb:X Mar:E",
+      "Goal": "100:A 200:A 300:E"}},
+    {"ops": [{"op": "clear", "field": "Month"}], "expect": {
+      "Store": "S1:X S2:X S3:X S4:X S5:P",
+      "Region": "North:X South:X",
+      "Month": "Jan:X Feb:X Mar:X",
+      "Goal": "100:A 200:A 300:S"}}
+  ]
+}

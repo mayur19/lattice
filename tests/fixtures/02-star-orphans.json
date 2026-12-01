@@ -1,0 +1,66 @@
+{
+  "name": "star-orphans",
+  "description": "Customers, Orders and Products. Cy has no orders, Pot has no orders, and order O4 points at customer C9 and product P3, which do not exist. Orphans stay associated with their own table's values, and selecting an orphan excludes everything on the other side.",
+  "tables": [
+    {"name": "Customers", "fields": ["CustomerID", "Customer", "Country"], "rows": [
+      ["C1", "Ann", "NL"],
+      ["C2", "Bob", "DE"],
+      ["C3", "Cy", "NL"]
+    ]},
+    {"name": "Orders", "fields": ["OrderID", "CustomerID", "ProductID"], "rows": [
+      ["O1", "C1", "P1"],
+      ["O2", "C1", "P2"],
+      ["O3", "C2", "P1"],
+      ["O4", "C9", "P3"]
+    ]},
+    {"name": "Products", "fields": ["ProductID", "Product"], "rows": [
+      ["P1", "Tea"],
+      ["P2", "Mug"],
+      ["P4", "Pot"]
+    ]}
+  ],
+  "steps": [
+    {"ops": [], "expect": {
+      "CustomerID": "C1:P C2:P C3:P C9:P",
+      "Customer": "Ann:P Bob:P Cy:P",
+      "Country": "NL:P DE:P",
+      "OrderID": "O1:P O2:P O3:P O4:P",
+      "ProductID": "P1:P P2:P P3:P P4:P",
+      "Product": "Tea:P Mug:P Pot:P"}},
+    {"ops": [{"op": "select", "field": "Country", "values": ["NL"]}], "expect": {
+      "CustomerID": "C1:P C2:X C3:P C9:X",
+      "Customer": "Ann:P Bob:X Cy:P",
+      "Country": "NL:S DE:A",
+      "OrderID": "O1:P O2:P O3:X O4:X",
+      "ProductID": "P1:P P2:P P3:X P4:X",
+      "Product": "Tea:P Mug:P Pot:X"}},
+    {"ops": [{"op": "select", "field": "Product", "values": ["Tea"]}], "expect": {
+      "CustomerID": "C1:P C2:X C3:X C9:X",
+      "Customer": "Ann:P Bob:X Cy:X",
+      "Country": "NL:S DE:A",
+      "OrderID": "O1:P O2:X O3:X O4:X",
+      "ProductID": "P1:P P2:X P3:X P4:X",
+      "Product": "Tea:S Mug:A Pot:X"}},
+    {"ops": [{"op": "select", "field": "Customer", "values": ["Cy"]}], "expect": {
+      "CustomerID": "C1:X C2:X C3:X C9:X",
+      "Customer": "Ann:A Bob:X Cy:E",
+      "Country": "NL:E DE:X",
+      "OrderID": "O1:X O2:X O3:X O4:X",
+      "ProductID": "P1:X P2:X P3:X P4:X",
+      "Product": "Tea:E Mug:X Pot:X"}},
+    {"ops": [{"op": "clear-all"}, {"op": "select", "field": "Product", "values": ["Pot"]}], "expect": {
+      "CustomerID": "C1:X C2:X C3:X C9:X",
+      "Customer": "Ann:X Bob:X Cy:X",
+      "Country": "NL:X DE:X",
+      "OrderID": "O1:X O2:X O3:X O4:X",
+      "ProductID": "P1:X P2:X P3:X P4:P",
+      "Product": "Tea:A Mug:A Pot:S"}},
+    {"ops": [{"op": "clear-all"}, {"op": "select", "field": "CustomerID", "values": ["C9"]}], "expect": {
+      "CustomerID": "C1:A C2:A C3:A C9:S",
+      "Customer": "Ann:X Bob:X Cy:X",
+      "Country": "NL:X DE:X",
+      "OrderID": "O1:X O2:X O3:X O4:P",
+      "ProductID": "P1:X P2:X P3:P P4:X",
+      "Product": "Tea:X Mug:X Pot:X"}}
+  ]
+}
