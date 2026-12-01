@@ -1,0 +1,22 @@
+{
+  "description": "Recalculation budgets for the fast engine. A budget is the 95th percentile wall time of computing the state of every value of every field after the operation, on a 4-core machine. The memory budgets are bytes per fact row. See SPEC section 13.",
+  "rows": 10000000,
+  "cores": 4,
+  "runs": 7,
+  "budgets": [
+    {"id": "B01", "model": "single",    "ops": [{"op": "select", "field": "Region", "values": ["R00003"]}], "p95_ms": 40},
+    {"id": "B02", "model": "single",    "ops": [{"op": "select", "field": "Product", "values": ["P00001", "P00002", "P00040"]}], "p95_ms": 40},
+    {"id": "B03", "model": "single",    "ops": [{"op": "select", "field": "Region", "values": ["R00003"]}, {"op": "select", "field": "Channel", "values": ["Web"]}], "p95_ms": 70},
+    {"id": "B04", "model": "star",      "ops": [{"op": "select", "field": "Segment", "values": ["Trade"]}], "p95_ms": 500},
+    {"id": "B05", "model": "star",      "ops": [{"op": "select", "field": "Product", "values": ["Item00007"]}], "p95_ms": 300},
+    {"id": "B06", "model": "star",      "ops": [{"op": "select", "field": "Year", "values": ["2020"]}, {"op": "select", "field": "Region", "values": ["R00002"]}], "p95_ms": 500},
+    {"id": "B07", "model": "star",      "ops": [{"op": "select", "field": "Weekday", "values": ["Sat", "Sun"]}, {"op": "select-excluded", "field": "Weekday"}], "p95_ms": 500},
+    {"id": "B08", "model": "snowflake", "ops": [{"op": "select", "field": "Category", "values": ["Cat00001"]}], "p95_ms": 500},
+    {"id": "B09", "model": "snowflake", "ops": [{"op": "select", "field": "Category", "values": ["Cat00001"]}, {"op": "select", "field": "Region", "values": ["R00001"]}, {"op": "select", "field": "Segment", "values": ["Retail"]}], "p95_ms": 700},
+    {"id": "B10", "model": "star",      "ops": [{"op": "clear-all"}], "p95_ms": 50}
+  ],
+  "memory": [
+    {"id": "M01", "model": "star", "metric": "packed_bytes_per_fact_row", "max": 6.0},
+    {"id": "M02", "model": "star", "metric": "heap_bytes_per_fact_row",   "max": 10.0}
+  ]
+}
