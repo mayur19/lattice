@@ -1,0 +1,14 @@
+{
+  "name": "lattice-web",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Web UI for Lattice",
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}

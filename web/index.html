@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lattice</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Lattice</h1>
+    <div id="selections" aria-live="polite"></div>
+    <button id="clear-all" type="button">Clear all</button>
+  </header>
+  <p id="message" role="status" hidden></p>
+  <main id="fields"></main>
+  <footer>Click a value to select it. Ctrl- or Cmd-click to add or remove it from the selection.</footer>
+  <script type="module" src="dist/main.js"></script>
+</body>
+</html>
