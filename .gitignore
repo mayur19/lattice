@@ -1,0 +1,9 @@
+/bin/
+/data/
+web/node_modules/
+web/dist/
+web/package-lock.json
+*.test
+*.out
+*.prof
+.DS_Store
