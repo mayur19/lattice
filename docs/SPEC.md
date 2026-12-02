@@ -368,14 +368,14 @@ keyed by symbol identity. *(LT-103.)*
 7.3.1. Columns may additionally use run-length encoding where runs pay off,
 and tables may be reordered at load time to lengthen runs. Any encoding
 must support random access in O(log n) and block decoding.
-*(LT-111..LT-114.)*
+*(LT-111..LT-115, LT-123, LT-124.)*
 
 ### 7.4 Snapshot files
 
 7.4.1. A snapshot file (`.lsnap`) stores one table: a header with magic
 `LSNAP1`, version, row count and field names; then each field's symbols;
 then each column's packed pointers; then a CRC-32 of everything before it.
-Loading a snapshot must not re-parse values. *(LT-241..LT-243.)*
+Loading a snapshot must not re-parse values. *(LT-121, LT-122, LT-241, LT-242.)*
 
 ## 8. Fast engine
 

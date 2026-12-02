@@ -4,7 +4,9 @@ Every piece of remaining work, as numbered tasks. Stubs in the code name these I
 
 **Sizes** are relative: **S** is a focused change in one package, **M** touches a few files with new tests, **L** is a feature in its own right, **XL** is a subsystem. **Done when** is the bar; **Proved by** names the test or tool that shows it.
 
-There are 140 tasks: 47 S, 71 M, 20 L, 2 XL.
+There are 170 tasks: 5 S, 94 M, 61 L, 10 XL.
+
+Three bars apply to every task that touches the engine: results are measured on generated models with millions of rows (10M rows everyday, 100M rows at the end); selected, possible, alternative and excluded sets must match the reference implementation exactly; and every recalculation must finish in under a second on 4 cores, within the tighter budgets in `tests/perf/budgets.json`. A task is not done if it moves any of these backwards.
 
 Already done (the starting point): value parsing and identity, bit-packed columns, shared symbol tables, the load-script subset of SPEC §6.11, single-table selection states, loop and synthetic-key detection, the generator, the reference implementation, the conformance and benchmark tools, the HTTP API and the list-box UI.
 
@@ -14,18 +16,12 @@ Already done (the starting point): value parsing and identity, bit-packed column
 Symbol tables, packed columns and compression.
 
 
-### LT-101 · Dual value edge cases
-
-- **Size:** S · **Depends on:** — · **Spec:** §3.2.2–3.2.3
-- **Scope:** Settle the corner cases of number recognition: exponent without digits (`1e`), trailing dot (`5.`), negative zero, very long digit strings, numbers beyond float64 precision (keep text, compare numerically).
-- **Done when:** Every case in a new table-driven test has a documented outcome and matches §3.2.
-- **Proved by:** `TestParseEdgeCases` in `internal/value`.
-
 ### LT-102 · Numeric display formats
 
-- **Size:** M · **Depends on:** LT-101 · **Spec:** §3.2.2
+- **Size:** M · **Depends on:** — · **Spec:** §3.2.2
 - **Scope:** Keep the loaded text for display but allow a field-level number format (thousands separator, fixed decimals) that the API applies. Identity stays numeric.
-- **Done when:** `GET /api/fields` shows formatted text when a format is set; selection by either form works.
+- **Also covers:** Dual value edge cases — Settle the corner cases of number recognition: exponent without digits (`1e`), trailing dot (`5.`), negative zero, very long digit strings, numbers beyond float64 precision (keep text, compare numerically).
+- **Done when:** `GET /api/fields` shows formatted text when a format is set; selection by either form works. Every case in a new table-driven test has a documented outcome and matches §3.2.
 - **Proved by:** `TestNumberFormat` in `internal/api`.
 
 ### LT-103 · Arena symbol tables
@@ -58,7 +54,7 @@ Symbol tables, packed columns and compression.
 
 ### LT-107 · Column statistics
 
-- **Size:** S · **Depends on:** — · **Spec:** §7.3
+- **Size:** M · **Depends on:** — · **Spec:** §7.3
 - **Scope:** Per column: distinct count actually used, min/max symbol, run count. Computed at Finish.
 - **Done when:** Statistics available on `model.Column` and shown by `GET /api/model`.
 - **Proved by:** `TestColumnStats`.
@@ -67,7 +63,8 @@ Symbol tables, packed columns and compression.
 
 - **Size:** L · **Depends on:** LT-107 · **Spec:** §7.3
 - **Scope:** Add an RLE column representation chosen when runs average 8 or more rows. Support random access by binary search over run starts and block decoding.
-- **Done when:** Columns choose RLE automatically; all conformance results unchanged.
+- **Also covers:** Compressed size reporting — Report packed, RLE and symbol bytes per table and field in `latbench -v` and `GET /api/model`.
+- **Done when:** Columns choose RLE automatically; all conformance results unchanged. Numbers add up to the M01 metric.
 - **Proved by:** `TestRLERandomAccess`, `TestRLEBlockDecode`.
 
 ### LT-112 · Column interface
@@ -84,19 +81,54 @@ Symbol tables, packed columns and compression.
 - **Done when:** M01 improves by at least 30% on the star model; conformance unchanged.
 - **Proved by:** `TestReorderInvariance` (states equal with and without reordering).
 
-### LT-114 · Compressed size reporting
-
-- **Size:** S · **Depends on:** LT-111 · **Spec:** §13.3
-- **Scope:** Report packed, RLE and symbol bytes per table and field in `latbench -v` and `GET /api/model`.
-- **Done when:** Numbers add up to the M01 metric.
-- **Proved by:** `TestSizeReport`.
-
 ### LT-115 · Segmented columns
 
 - **Size:** L · **Depends on:** LT-112 · **Spec:** §7.3
 - **Scope:** Split columns into segments of 1M rows, each with its own encoding, so encoding choice adapts to data and scans parallelise naturally.
 - **Done when:** Segment size configurable; results identical for any segment size.
 - **Proved by:** `TestSegmentSizeInvariance`.
+
+### LT-121 · Columnar snapshot format
+
+- **Size:** L · **Depends on:** LT-103, LT-111 · **Spec:** §7.4
+- **Scope:** Design and write a versioned, page-aligned on-disk format holding symbol tables, packed columns, RLE runs and table metadata, with per-section checksums and a footer index so any column can be located without reading the rest.
+- **Done when:** A 10M-row star model round-trips through the format with identical symbols, pointers and conformance results; the layout is documented byte by byte in SPEC §7.4.
+- **Proved by:** `TestSnapshotRoundTrip`, `TestSnapshotLayoutGolden`.
+
+### LT-122 · Memory-mapped snapshot load
+
+- **Size:** L · **Depends on:** LT-121 · **Spec:** §7.4
+- **Scope:** Open snapshots by mapping them into memory (standard `syscall` on Linux, buffered fallback elsewhere) and serve columns and symbol arrays directly from the mapping without copying.
+- **Done when:** Opening a 10M-row snapshot takes under 300 ms and resident memory grows only as columns are touched; results equal the copied load.
+- **Proved by:** `TestMappedEqualsCopied`, `latbench -load` timing.
+
+### LT-123 · Front-coded text dictionaries
+
+- **Size:** L · **Depends on:** LT-103 · **Spec:** §7.3
+- **Scope:** Store sorted text symbols in front-coded blocks with a restart index, supporting lookup by id, lookup by text and prefix scans for search without decompressing whole fields.
+- **Done when:** Text dictionaries of the generated customer and product fields shrink by at least 45% with lookup latency under 1 µs p99.
+- **Proved by:** `TestFrontCodingRandom`, `BenchmarkDictLookup`.
+
+### LT-124 · Numeric symbol encodings
+
+- **Size:** M · **Depends on:** LT-103 · **Spec:** §7.3
+- **Scope:** Encode numeric symbol arrays with frame-of-reference and delta encodings when values are integral or near-sorted, choosing per field by measured size.
+- **Done when:** Date and amount fields in the generated models use the smallest applicable encoding; values decode bit-exactly.
+- **Proved by:** `TestNumericEncodingsExact`.
+
+### LT-125 · Models larger than comfortable memory
+
+- **Size:** XL · **Depends on:** LT-122, LT-123, LT-115 · **Spec:** §7, §13
+- **Scope:** Make a 100M-row generated snowflake model loadable and explorable within 16 GB: segment-level eviction of cold columns back to the mapped snapshot, compact row bitmaps, and a memory governor that refuses work instead of swapping.
+- **Done when:** The 100M-row model loads, every field state recalculates correctly, and peak resident memory stays under 14 GB on the 4-core reference machine.
+- **Proved by:** `latbench -rows 100000000 -memcheck`, `TestMemoryGovernor`.
+
+### LT-126 · Memory accounting
+
+- **Size:** M · **Depends on:** LT-103 · **Spec:** §13
+- **Scope:** Track bytes per structure (symbols, pointers, bitmaps, caches) with exact accounting exposed in the API and in `latbench` output.
+- **Done when:** Reported totals match measured heap within 5% on the 10M-row models.
+- **Proved by:** `TestMemoryAccountingAccuracy`.
 
 ## M2 · Load script language
 
@@ -105,24 +137,11 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 ### LT-201 · Lexer: full token set
 
-- **Size:** S · **Depends on:** — · **Spec:** §6.1
+- **Size:** M · **Depends on:** — · **Spec:** §6.1
 - **Scope:** Add the remaining tokens the full language needs: `$(` expansion marker, `&` already present, `<>`, `!`, keywords list, and source positions on every token.
-- **Done when:** Lexer round-trips every sample in `tests/scripts/` with positions.
+- **Also covers:** Script sample corpus — Create `tests/scripts/` with at least 30 scripts exercising every statement and each expected error message.
+- **Done when:** Lexer round-trips every sample in `tests/scripts/` with positions. Each script has an `.expect` file (tables, row counts, or error text).
 - **Proved by:** `TestLexerSamples`.
-
-### LT-202 · Script sample corpus
-
-- **Size:** S · **Depends on:** — · **Spec:** §6
-- **Scope:** Create `tests/scripts/` with at least 30 scripts exercising every statement and each expected error message.
-- **Done when:** Each script has an `.expect` file (tables, row counts, or error text).
-- **Proved by:** `TestScriptCorpus` driving all samples.
-
-### LT-203 · Path safety for FROM
-
-- **Size:** S · **Depends on:** — · **Spec:** §6.4.2
-- **Scope:** Reject absolute paths and paths that leave the script directory with a clear error, independent of the file system implementation.
-- **Done when:** `../x.csv`, `/etc/x`, and `a/../../x` fail with a readable message.
-- **Proved by:** `TestFromPathRules`.
 
 ### LT-204 · Expression AST and parser
 
@@ -259,9 +278,11 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 ### LT-223 · Script error reporting
 
-- **Size:** S · **Depends on:** LT-202 · **Spec:** §14.1
+- **Size:** M · **Depends on:** LT-201 · **Spec:** §14.1
 - **Scope:** Every script error shows line, column, the source line and a caret.
-- **Done when:** Error output matches `.expect` files.
+- **Also covers:** Script include files — `$(Include=file.lsc)` inserts another script, relative to the including one, with cycle detection.
+- **Also covers:** Load progress reporting — Report rows read per table while loading so the UI can show progress for large files.
+- **Done when:** Error output matches `.expect` files. Corpus case with nested includes passes. Server exposes progress during load.
 - **Proved by:** `TestErrorFormat`.
 
 ### LT-224 · IF and EXIT SCRIPT
@@ -292,20 +313,6 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 - **Done when:** `lattice -script` prints the log.
 - **Proved by:** `TestLoadLog`.
 
-### LT-228 · Script include files
-
-- **Size:** S · **Depends on:** LT-203 · **Spec:** §6.2
-- **Scope:** `$(Include=file.lsc)` inserts another script, relative to the including one, with cycle detection.
-- **Done when:** Corpus case with nested includes passes.
-- **Proved by:** `TestInclude`.
-
-### LT-229 · Load progress reporting
-
-- **Size:** S · **Depends on:** LT-227 · **Spec:** §10
-- **Scope:** Report rows read per table while loading so the UI can show progress for large files.
-- **Done when:** Server exposes progress during load.
-- **Proved by:** `TestLoadProgress`.
-
 ### LT-231 · Synthetic key creation
 
 - **Size:** L · **Depends on:** — · **Spec:** §4.3
@@ -324,15 +331,9 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 - **Size:** M · **Depends on:** LT-231 · **Spec:** §4.3.2
 - **Scope:** Tables sharing {a,b} and {b,c} with a third table; define and implement the order of creation.
-- **Done when:** Two new fixtures pass on the reference after synthetic key creation.
+- **Also covers:** Synthetic key loop detection — Fail if creating synthetic keys produces a loop.
+- **Done when:** Two new fixtures pass on the reference after synthetic key creation. Generator-built case fails with the §4.4 error.
 - **Proved by:** `08-synkey-overlap.json`.
-
-### LT-234 · Synthetic key loop detection
-
-- **Size:** S · **Depends on:** LT-231,LT-235 · **Spec:** §4.3.3
-- **Scope:** Fail if creating synthetic keys produces a loop.
-- **Done when:** Generator-built case fails with the §4.4 error.
-- **Proved by:** `TestSynKeyLoop`.
 
 ### LT-235 · Circular reference errors
 
@@ -345,15 +346,9 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 - **Size:** L · **Depends on:** LT-235,LT-401 · **Spec:** §4.4.2
 - **Scope:** `LOOSEN TABLE t;` breaks a loop: t keeps its own states but does not pass selections across.
-- **Done when:** Loop model loads with Targets loosened; a new fixture defines the expected states and passes on the reference (extended for loosening) and the engine.
+- **Also covers:** Association report — `GET /api/model` returns the table graph (tables, key fields, synthetic keys, groups).
+- **Done when:** Loop model loads with Targets loosened; a new fixture defines the expected states and passes on the reference (extended for loosening) and the engine. UI or curl shows the graph.
 - **Proved by:** `09-loosened.json`.
-
-### LT-237 · Association report
-
-- **Size:** S · **Depends on:** LT-231 · **Spec:** §4
-- **Scope:** `GET /api/model` returns the table graph (tables, key fields, synthetic keys, groups).
-- **Done when:** UI or curl shows the graph.
-- **Proved by:** `TestModelGraphAPI`.
 
 ### LT-241 · STORE into snapshot files
 
@@ -366,15 +361,9 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 - **Size:** M · **Depends on:** LT-241 · **Spec:** §7.4
 - **Scope:** `LOAD * FROM 't.lsnap' (snapshot)` without re-parsing values; field renames and WHERE still apply.
-- **Done when:** Loading a 10M-row snapshot is at least 10x faster than the CSV.
+- **Also covers:** Snapshot corruption handling — Truncated files and CRC mismatches fail with clear errors; never panic.
+- **Done when:** Loading a 10M-row snapshot is at least 10x faster than the CSV. Fuzz test runs 1M iterations without a panic.
 - **Proved by:** `TestSnapshotRoundTrip`, `BenchmarkSnapshotLoad`.
-
-### LT-243 · Snapshot corruption handling
-
-- **Size:** S · **Depends on:** LT-242 · **Spec:** §7.4
-- **Scope:** Truncated files and CRC mismatches fail with clear errors; never panic.
-- **Done when:** Fuzz test runs 1M iterations without a panic.
-- **Proved by:** `FuzzSnapshot`.
 
 ### LT-244 · Whole-model snapshot
 
@@ -392,9 +381,10 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 
 ### LT-246 · CSV loader robustness
 
-- **Size:** M · **Depends on:** LT-202 · **Spec:** §6.4.2
+- **Size:** M · **Depends on:** LT-201 · **Spec:** §6.4.2
 - **Scope:** BOM handling, CRLF, ragged rows (error with row number), very long fields, quoted delimiters, configurable quote char.
-- **Done when:** Corpus cases pass.
+- **Also covers:** Path safety for FROM — Reject absolute paths and paths that leave the script directory with a clear error, independent of the file system implementation.
+- **Done when:** Corpus cases pass. `../x.csv`, `/etc/x`, and `a/../../x` fail with a readable message.
 - **Proved by:** `TestCSVRobustness`.
 
 ### LT-247 · Fixed-width and JSON lines sources
@@ -417,6 +407,76 @@ Everything in SPEC §6 beyond the subset that exists today, plus snapshots and l
 - **Scope:** Split large files into chunks on record boundaries and parse on all cores, keeping first-occurrence symbol order identical to a serial load.
 - **Done when:** Symbol tables identical to serial; 4-core load at least 2.5x faster.
 - **Proved by:** `TestParallelLoadDeterminism`.
+
+### LT-251 · Script bytecode interpreter
+
+- **Size:** XL · **Depends on:** LT-204, LT-205 · **Spec:** §6
+- **Scope:** Compile scripts and LOAD expressions to a compact bytecode with constant folding and run them on a stack machine that evaluates expressions per row in batches, replacing tree walking.
+- **Done when:** Expression-heavy loads of 10M rows run at least 5x faster than the tree-walking executor with identical output on the script corpus.
+- **Proved by:** `TestBytecodeEqualsTreeWalk`, `BenchmarkLoadExpressions`.
+
+### LT-252 · Preceding LOAD chains
+
+- **Size:** L · **Depends on:** LT-205 · **Spec:** §6.4
+- **Scope:** Support stacked LOAD statements where each one reads the output of the one below it, streaming rows through the chain without materialising intermediate tables.
+- **Done when:** Chains of up to eight levels produce the same tables as equivalent RESIDENT loads while holding at most one batch per level in memory.
+- **Proved by:** `TestPrecedingLoadEquivalence`.
+
+### LT-253 · Cross-table unpivot
+
+- **Size:** L · **Depends on:** LT-205 · **Spec:** §6.5
+- **Scope:** A table prefix that turns a wide table (one column per month, say) into long form with attribute and data fields, with any number of leading qualifier columns.
+- **Done when:** Unpivoted output matches hand-worked examples, including blanks and repeated column names.
+- **Proved by:** `TestUnpivotFixtures`.
+
+### LT-254 · Interval matching
+
+- **Size:** L · **Depends on:** LT-205, LT-210 · **Spec:** §6.5
+- **Scope:** Link discrete values (timestamps, amounts) to the intervals that contain them, with optional extra key fields, overlapping intervals and open ends.
+- **Done when:** Matching 10M events against 100k intervals finishes within budget and agrees with a brute-force check on generated data.
+- **Proved by:** `TestIntervalMatchBruteForce`, `BenchmarkIntervalMatch`.
+
+### LT-255 · Generic attribute loads
+
+- **Size:** L · **Depends on:** LT-205 · **Spec:** §6.5
+- **Scope:** Expand attribute/value tables into one table per attribute linked by the object key, with type detection per attribute.
+- **Done when:** Generated attribute tables with 500 distinct attributes expand correctly and associate as expected.
+- **Proved by:** `TestGenericLoad`.
+
+### LT-256 · Hierarchy flattening
+
+- **Size:** L · **Depends on:** LT-205 · **Spec:** §6.5
+- **Scope:** Turn parent/child tables into level columns and ancestor tables, detecting cycles and orphans, for hierarchies up to 30 levels deep.
+- **Done when:** Flattened output matches a reference walker on generated hierarchies of 1M nodes; cycles are reported with the offending path.
+- **Proved by:** `TestHierarchyReference`, `TestHierarchyCycles`.
+
+### LT-257 · Partial reload preserving selections
+
+- **Size:** L · **Depends on:** LT-245, LT-431 · **Spec:** §6.6
+- **Scope:** Re-run only the tables whose sources changed, rebuild affected symbol tables and pointers in place, and keep current selections valid (dropping values that no longer exist).
+- **Done when:** After a partial reload the field states equal those of a full reload followed by replaying the selections.
+- **Proved by:** `TestPartialReloadEquivalence`.
+
+### LT-258 · Script conformance corpus
+
+- **Size:** L · **Depends on:** LT-201 · **Spec:** §6, §12
+- **Scope:** A corpus of at least 300 scripts with hand-checked expected models (tables, fields, row counts, symbol samples) and expected errors with positions, run by a dedicated runner.
+- **Done when:** The runner reports pass/total per statement kind and is part of `make conformance`.
+- **Proved by:** `latconform -suite script`.
+
+### LT-259 · Script debugger
+
+- **Size:** L · **Depends on:** LT-251 · **Spec:** §6, §10
+- **Scope:** Step through a script statement by statement over the API: breakpoints, variable inspection, row previews of the current LOAD, and abort.
+- **Done when:** A Playwright-free API test drives a script to each breakpoint and checks variables and previews.
+- **Proved by:** `TestScriptDebuggerSession`.
+
+### LT-260 · Date and time engine
+
+- **Size:** L · **Depends on:** LT-220 · **Spec:** §6.9
+- **Scope:** Date arithmetic, week numbering schemes, fiscal year offsets, time zones from bundled rule tables, and format/parse patterns used by the script and by charts.
+- **Done when:** Thousands of generated date cases match an independent table computed by a separate algorithm in the tests.
+- **Proved by:** `TestDateEngineCrossCheck`.
 
 ## M3 · Fast engine
 
@@ -446,9 +506,11 @@ Propagation across tables, parallel scans and caching. This is the heart of the 
 
 ### LT-404 · Islands
 
-- **Size:** S · **Depends on:** LT-401 · **Spec:** §4.5
+- **Size:** M · **Depends on:** LT-401 · **Spec:** §4.5
 - **Scope:** Process groups independently; a selection only touches its own group.
-- **Done when:** `05-islands` passes on the engine.
+- **Also covers:** Selected-excluded states — Selected values that become unassociated through other fields.
+- **Also covers:** Empty results — Selections whose combination is empty: everything except alternatives and selected-excluded values is excluded.
+- **Done when:** `05-islands` passes on the engine. All E states in fixtures match. Fixture steps with empty results pass.
 - **Proved by:** `latconform` fixtures.
 
 ### LT-405 · Hub keys
@@ -458,40 +520,14 @@ Propagation across tables, parallel scans and caching. This is the heart of the 
 - **Done when:** `03-hub-key` passes; a new random model kind `hub` passes.
 - **Proved by:** `latconform` fixtures and random.
 
-### LT-406 · Selected-excluded states
-
-- **Size:** S · **Depends on:** LT-401 · **Spec:** §5.2
-- **Scope:** Selected values that become unassociated through other fields.
-- **Done when:** All E states in fixtures match.
-- **Proved by:** `latconform` fixtures.
-
-### LT-407 · Empty results
-
-- **Size:** S · **Depends on:** LT-401 · **Spec:** §5.3
-- **Scope:** Selections whose combination is empty: everything except alternatives and selected-excluded values is excluded.
-- **Done when:** Fixture steps with empty results pass.
-- **Proved by:** `latconform` fixtures.
-
 ### LT-408 · Hub random model kind
 
-- **Size:** M · **Depends on:** LT-405 · **Spec:** §11
+- **Size:** L · **Depends on:** LT-405 · **Spec:** §11
 - **Scope:** Generator kind `hub`: one key shared by four tables with orphans in each.
-- **Done when:** Added to the random plan.
+- **Also covers:** Deep chain model kind — Generator kind `chain`: eight tables in a line, to stress multi-hop propagation.
+- **Also covers:** Random plan with larger models — Second plan in `latconform -plan big` with 5,000-row models and 20-step sequences (still within reference limits).
+- **Done when:** Added to the random plan. Added to the random plan. Plan runs under two minutes and passes.
 - **Proved by:** `TestGenHub`.
-
-### LT-409 · Deep chain model kind
-
-- **Size:** S · **Depends on:** — · **Spec:** §11
-- **Scope:** Generator kind `chain`: eight tables in a line, to stress multi-hop propagation.
-- **Done when:** Added to the random plan.
-- **Proved by:** `TestGenChain`.
-
-### LT-410 · Random plan with larger models
-
-- **Size:** S · **Depends on:** LT-401 · **Spec:** §12.2
-- **Scope:** Second plan in `latconform -plan big` with 5,000-row models and 20-step sequences (still within reference limits).
-- **Done when:** Plan runs under two minutes and passes.
-- **Proved by:** `latconform -plan big`.
 
 ### LT-411 · Compressed symbol bitmaps
 
@@ -532,7 +568,8 @@ Propagation across tables, parallel scans and caching. This is the heart of the 
 
 - **Size:** M · **Depends on:** LT-401 · **Spec:** §8.4
 - **Scope:** Cache per-seed bitmaps keyed by a canonical encoding of the selection set; evict by size.
-- **Done when:** Repeating a selection is at least 20x faster; memory bounded.
+- **Also covers:** Field state counts — Return counts per state per field without listing values.
+- **Done when:** Repeating a selection is at least 20x faster; memory bounded. `GET /api/fields?counts=1` is fast on 1M-symbol fields.
 - **Proved by:** `TestStateCache`, `BenchmarkRepeat`.
 
 ### LT-432 · Incremental toggles
@@ -544,17 +581,10 @@ Propagation across tables, parallel scans and caching. This is the heart of the 
 
 ### LT-433 · Engine cancellation
 
-- **Size:** S · **Depends on:** LT-421 · **Spec:** §8
+- **Size:** M · **Depends on:** LT-421 · **Spec:** §8
 - **Scope:** Abort an in-flight computation when a newer selection arrives (context cancellation).
 - **Done when:** API never returns stale states after a newer request completes.
 - **Proved by:** `TestCancelStale`.
-
-### LT-434 · Field state counts
-
-- **Size:** S · **Depends on:** LT-401 · **Spec:** §10
-- **Scope:** Return counts per state per field without listing values.
-- **Done when:** `GET /api/fields?counts=1` is fast on 1M-symbol fields.
-- **Proved by:** `TestStateCounts`.
 
 ### LT-435 · Engine fuzzing
 
@@ -562,6 +592,118 @@ Propagation across tables, parallel scans and caching. This is the heart of the 
 - **Scope:** Go fuzz target over tiny random models and operation sequences comparing engine and reference.
 - **Done when:** Runs 10 minutes without a mismatch.
 - **Proved by:** `FuzzEngineVsReference`.
+
+### LT-441 · Propagation plan compiler
+
+- **Size:** XL · **Depends on:** LT-401 · **Spec:** §8
+- **Scope:** Turn the table graph and current selections into a propagation plan: a spanning order of semi-joins over link fields, with hub and chain shapes handled specially, so each recalculation runs a fixed sequence of bitmap steps.
+- **Done when:** Plans for every generated model kind produce states identical to the reference on all random plans, and the plan explains itself in the debug endpoint.
+- **Proved by:** `latconform -suite random`, `TestPlanShapes`.
+
+### LT-442 · Two-pass semi-join propagation
+
+- **Size:** L · **Depends on:** LT-441 · **Spec:** §8
+- **Scope:** Implement the inward and outward passes over the spanning tree with row bitmaps per table and symbol bitmaps per link field, handling rows whose key has no partner (orphans) exactly as §5.3 defines.
+- **Done when:** All fixture steps and random plans pass on star and snowflake models, including orphan-heavy generated variants.
+- **Proved by:** `latconform`, `TestOrphanSemantics`.
+
+### LT-443 · Alternatives in one sweep
+
+- **Size:** L · **Depends on:** LT-442 · **Spec:** §5.3, §8
+- **Scope:** Compute alternative values for every selected field without one full propagation per field, by reusing partial results of the passes that exclude that field's own selection.
+- **Done when:** Alternative states match the reference; recalculation with five selected fields costs less than twice that of one.
+- **Proved by:** `latconform`, `BenchmarkAlternatives`.
+
+### LT-444 · Incremental propagation on narrowing
+
+- **Size:** L · **Depends on:** LT-442, LT-431 · **Spec:** §8
+- **Scope:** When a selection only narrows (adds a field or removes values), propagate the delta from the previous state instead of from scratch.
+- **Done when:** Narrowing clicks on the 10M-row star model recalc in under 30% of full time with identical states.
+- **Proved by:** `TestIncrementalEqualsFull`, `BenchmarkNarrowing`.
+
+### LT-445 · Incremental propagation on widening
+
+- **Size:** L · **Depends on:** LT-444 · **Spec:** §8
+- **Scope:** Handle widening (clearing a field, adding values) incrementally using per-step caches of intermediate bitmaps with bounded memory.
+- **Done when:** Random click sequences of 1,000 steps give the same states as full recomputation at every step.
+- **Proved by:** `TestIncrementalRandomWalk`.
+
+### LT-446 · Dirty tracking and minimal recompute
+
+- **Size:** M · **Depends on:** LT-441 · **Spec:** §8
+- **Scope:** Work out which tables and fields a selection change can affect and skip the rest of the graph, including whole groups.
+- **Done when:** Clicks in one island never touch another island's data, verified by instrumentation counters.
+- **Proved by:** `TestDirtySetMinimal`.
+
+### LT-447 · Compressed row bitmaps
+
+- **Size:** XL · **Depends on:** LT-412 · **Spec:** §7.3, §8
+- **Scope:** A compressed bitmap format with array, bitset and run containers per 64k-row chunk, with union, intersection, difference, rank and iteration all implemented over mixed container types.
+- **Done when:** Every operation agrees with plain bitsets on randomised inputs, and selective states on the 10M-row model use at least 5x less memory.
+- **Proved by:** `TestCompressedBitmapOps` (randomised), `BenchmarkBitmapOps`.
+
+### LT-448 · Word-parallel bitmap kernels
+
+- **Size:** L · **Depends on:** LT-447 · **Spec:** §8
+- **Scope:** Tight loops for AND/OR/ANDNOT/popcount over bitset containers and gather/scatter between row and symbol bitmaps, unrolled and branch-free.
+- **Done when:** Kernels reach at least 70% of measured memory bandwidth on 10M-row scans.
+- **Proved by:** `BenchmarkKernels` against the bandwidth probe in `latbench`.
+
+### LT-449 · Adaptive container choice
+
+- **Size:** M · **Depends on:** LT-447 · **Spec:** §8
+- **Scope:** Choose and convert container types on the fly as densities change during propagation, without thrashing between forms.
+- **Done when:** No container converts more than twice per recalculation on the click-storm benchmark.
+- **Proved by:** `TestContainerHysteresis`.
+
+### LT-450 · Work-stealing propagation scheduler
+
+- **Size:** L · **Depends on:** LT-421, LT-441 · **Spec:** §8
+- **Scope:** Run independent plan steps and chunk-level work across four workers with work stealing, so skewed tables do not leave cores idle.
+- **Done when:** Recalculation on 4 cores is at least 3.2x faster than on 1 core for the snowflake model.
+- **Proved by:** `BenchmarkScaling` (1–4 workers).
+
+### LT-451 · Deterministic parallel results
+
+- **Size:** M · **Depends on:** LT-450 · **Spec:** §8
+- **Scope:** Guarantee identical output and identical counters regardless of worker count or scheduling, so conformance never depends on timing.
+- **Done when:** Every random plan gives byte-identical state dumps at 1, 2, 3 and 4 workers under randomised scheduling delays.
+- **Proved by:** `TestDeterminismAcrossWorkers`.
+
+### LT-452 · Large-model differential testing
+
+- **Size:** L · **Depends on:** LT-441, LT-408 · **Spec:** §12
+- **Scope:** Check the fast engine on millions of rows where the reference is too slow: compare on projected sub-models, on stratified row samples with exact recomputation of the affected values, and with invariant checks over the whole model.
+- **Done when:** A nightly suite covers 10M-row star and snowflake models with at least 500 click sequences and reports zero mismatches.
+- **Proved by:** `latconform -suite large`.
+
+### LT-453 · Whole-model invariant checker
+
+- **Size:** M · **Depends on:** LT-442 · **Spec:** §5
+- **Scope:** Independently verify, for any state, that every possible value occurs in some surviving row, every excluded value in none, and that counts are consistent across linked fields.
+- **Done when:** The checker runs after every step of the large suite and catches all mutations injected by a test that corrupts engine output.
+- **Proved by:** `TestInvariantCheckerCatchesMutations`.
+
+### LT-454 · Many-to-many links through bridge tables
+
+- **Size:** L · **Depends on:** LT-442 · **Spec:** §4, §5.3
+- **Scope:** Propagate correctly through bridge tables that link two large tables many-to-many, without blowing up intermediate results.
+- **Done when:** Generated bridge models of 10M rows pass the large suite within the B08 budget.
+- **Proved by:** `latconform -suite large`, `latbench`.
+
+### LT-455 · Missing key values across links
+
+- **Size:** M · **Depends on:** LT-442 · **Spec:** §3.3, §5.3
+- **Scope:** Rows whose link field is missing must behave exactly as §3.3 says during propagation, in both directions.
+- **Done when:** New fixtures with missing keys pass on the engine and the reference.
+- **Proved by:** `latconform` fixtures 07–08.
+
+### LT-456 · Fields shared by three or more tables
+
+- **Size:** M · **Depends on:** LT-442 · **Spec:** §4.2
+- **Scope:** A link field shared by several tables forms a hub in the graph; propagate through it once per pass, not once per pair.
+- **Done when:** Hub model kinds pass and recalc time grows linearly with the number of tables on the hub.
+- **Proved by:** `latconform`, `BenchmarkHubFanout`.
 
 ## M4 · Aggregation
 
@@ -598,7 +740,7 @@ Charts and set modifiers (SPEC §9).
 
 ### LT-505 · Totals and sorting
 
-- **Size:** S · **Depends on:** LT-503 · **Spec:** §9
+- **Size:** M · **Depends on:** LT-503 · **Spec:** §9
 - **Scope:** Grand totals computed from rows (not by adding cells) and sorting by any column.
 - **Done when:** Totals of Avg and Count distinct correct.
 - **Proved by:** `TestChartTotals`.
@@ -652,6 +794,76 @@ Charts and set modifiers (SPEC §9).
 - **Done when:** Canonical printing round-trips.
 - **Proved by:** `TestMeasureParse`.
 
+### LT-521 · Columnar group-by engine
+
+- **Size:** XL · **Depends on:** LT-501, LT-447 · **Spec:** §9
+- **Scope:** Aggregate over the rows that survive the current state, grouping by up to five dimensions drawn from different tables, using symbol ids as group keys and per-worker partial tables merged at the end.
+- **Done when:** A three-dimension chart over the 10M-row star model returns within 400 ms on 4 cores and matches the reference aggregation exactly.
+- **Proved by:** `TestAggregationReference`, `latbench` chart budgets.
+
+### LT-522 · Aggregation across linked tables without joins
+
+- **Size:** XL · **Depends on:** LT-521 · **Spec:** §9
+- **Scope:** Evaluate measures whose fields live in different tables by walking the link structure instead of materialising the joined rows, with the counting rules for duplicated rows defined in §9.
+- **Done when:** Measures spanning fact and dimension tables agree with the reference virtual-table aggregation on all generated model kinds.
+- **Proved by:** `TestCrossTableMeasures`.
+
+### LT-523 · Distinct counts
+
+- **Size:** L · **Depends on:** LT-521 · **Spec:** §9
+- **Scope:** Exact distinct counts per group over symbol bitmaps, including distinct counts of fields in other tables.
+- **Done when:** Exact results on 10M rows within the chart budget.
+- **Proved by:** `TestDistinctCountExact`.
+
+### LT-524 · Nested aggregation
+
+- **Size:** L · **Depends on:** LT-521, LT-516 · **Spec:** §9
+- **Scope:** Aggregate over the result of an inner aggregation grouped by given fields (for example the average over customers of each customer's total).
+- **Done when:** Nested measures match hand-worked fixtures and the reference evaluator.
+- **Proved by:** `TestNestedAggregation`.
+
+### LT-525 · Calculated dimensions
+
+- **Size:** L · **Depends on:** LT-521, LT-516 · **Spec:** §9
+- **Scope:** Dimensions defined by expressions over fields (buckets, conditional labels) computed per symbol where possible and per row otherwise.
+- **Done when:** Charts with calculated dimensions match the reference and stay within budget.
+- **Proved by:** `TestCalculatedDimensions`.
+
+### LT-526 · Set expression language
+
+- **Size:** L · **Depends on:** LT-516 · **Spec:** §9
+- **Scope:** The full grammar for set expressions inside measures: state identifiers, field modifiers with value lists, searches and ranges, and set operators, with precise error messages.
+- **Done when:** A grammar suite of 400 expressions parses or fails at the expected position.
+- **Proved by:** `TestSetExpressionGrammar`.
+
+### LT-527 · State-based element sets
+
+- **Size:** L · **Depends on:** LT-526, LT-442 · **Spec:** §9
+- **Scope:** Modifiers that refer to the possible or excluded values of another field under the current state, evaluated by running the engine on a modified selection.
+- **Done when:** Results match the reference across random selections and modifiers.
+- **Proved by:** `TestElementSetsReference`.
+
+### LT-528 · Aggregation differential suite
+
+- **Size:** L · **Depends on:** LT-502 · **Spec:** §12
+- **Scope:** Random measures, dimensions and selections over generated models, checked against the reference aggregation, with automatic case minimisation on failure.
+- **Done when:** Thousands of random cases per run, zero mismatches, minimised repro written on failure.
+- **Proved by:** `latconform -suite aggregation`.
+
+### LT-529 · Result cache by state
+
+- **Size:** M · **Depends on:** LT-521, LT-431 · **Spec:** §9
+- **Scope:** Cache chart results keyed by a canonical hash of the relevant selection state and the measure, invalidated precisely on reload.
+- **Done when:** Repeating a click sequence hits the cache with identical output; stale entries never appear.
+- **Proved by:** `TestChartCacheCorrectness`.
+
+### LT-530 · Pivot tables with partial sums
+
+- **Size:** L · **Depends on:** LT-521 · **Spec:** §9
+- **Scope:** Two-axis pivots with expandable rows and columns and subtotals at every level, computed in one pass.
+- **Done when:** Subtotals match the reference for 3x3 dimension pivots over 10M rows.
+- **Proved by:** `TestPivotSubtotals`.
+
 ## M5 · Selection features
 
 Locks, bookmarks, alternate states.
@@ -664,13 +876,6 @@ Locks, bookmarks, alternate states.
 - **Done when:** New fixture with locks passes on reference and engine.
 - **Proved by:** `10-locks.json`.
 
-### LT-602 · Selection history
-
-- **Size:** S · **Depends on:** — · **Spec:** §5
-- **Scope:** Back and forward through previous selection sets (bounded).
-- **Done when:** `POST /api/select` accepts `back` and `forward`.
-- **Proved by:** `TestHistory`.
-
 ### LT-603 · Select in excluded values clears conflicts (option)
 
 - **Size:** M · **Depends on:** LT-401 · **Spec:** §5.4
@@ -682,7 +887,8 @@ Locks, bookmarks, alternate states.
 
 - **Size:** M · **Depends on:** LT-601 · **Spec:** §5.7
 - **Scope:** Create, list, apply and delete named bookmarks; persist to a JSON file next to the model.
-- **Done when:** `/api/bookmarks` works; applying a bookmark after reload drops missing values with a warning.
+- **Also covers:** Selection history — Back and forward through previous selection sets (bounded).
+- **Done when:** `/api/bookmarks` works; applying a bookmark after reload drops missing values with a warning. `POST /api/select` accepts `back` and `forward`.
 - **Proved by:** `TestBookmarks`.
 
 ### LT-621 · Alternate states: model
@@ -701,14 +907,14 @@ Locks, bookmarks, alternate states.
 
 ### LT-623 · Alternate states: API
 
-- **Size:** S · **Depends on:** LT-621 · **Spec:** §10
+- **Size:** M · **Depends on:** LT-621 · **Spec:** §10
 - **Scope:** `/api/states` lists, creates and deletes; every select call names its state.
 - **Done when:** Endpoint stub gone.
 - **Proved by:** `TestStatesAPI`.
 
 ### LT-624 · Alternate states: UI
 
-- **Size:** M · **Depends on:** LT-623,LT-711 · **Spec:** §5.6
+- **Size:** M · **Depends on:** LT-623,LT-710 · **Spec:** §5.6
 - **Scope:** List boxes can be bound to a state; comparison view with two states side by side.
 - **Done when:** Playwright test switches states.
 - **Proved by:** `web/tests/states.spec.ts`.
@@ -720,6 +926,34 @@ Locks, bookmarks, alternate states.
 - **Done when:** Hand-worked cases pass.
 - **Proved by:** `TestSelectByMeasure`.
 
+### LT-625 · Comparing alternate states
+
+- **Size:** L · **Depends on:** LT-622 · **Spec:** §5.6
+- **Scope:** Set operations between alternate states (intersection, difference) usable in selections and measures, plus copying state between states.
+- **Done when:** Fixtures with two and three states pass on the engine and reference.
+- **Proved by:** `latconform` alternate-state fixtures.
+
+### LT-641 · Global search index
+
+- **Size:** L · **Depends on:** LT-123 · **Spec:** §5.8
+- **Scope:** One index over every symbol of every field supporting prefix and infix search, built at load and updated on partial reload.
+- **Done when:** Searching 50M distinct symbols returns the first 100 hits in under 50 ms.
+- **Proved by:** `BenchmarkGlobalSearch`, `TestSearchIndexUpdate`.
+
+### LT-642 · Wildcard, fuzzy and range search
+
+- **Size:** L · **Depends on:** LT-641 · **Spec:** §5.8
+- **Scope:** Wildcards, edit-distance search with a bound, and numeric ranges written as expressions, each turned into a selection.
+- **Done when:** Results equal brute-force search on generated fields.
+- **Proved by:** `TestSearchBruteForce`.
+
+### LT-643 · Associative search
+
+- **Size:** M · **Depends on:** LT-641, LT-442 · **Spec:** §5.8
+- **Scope:** Rank search hits by their state (possible first) and show, for a hit in one field, which fields it would affect.
+- **Done when:** Ranking matches state order on fixtures; the API returns affected-field lists.
+- **Proved by:** `TestAssociativeSearch`.
+
 ## M6 · Web UI
 
 List boxes, charts, tables and the browser test harness.
@@ -727,7 +961,7 @@ List boxes, charts, tables and the browser test harness.
 
 ### LT-701 · Value paging
 
-- **Size:** S · **Depends on:** — · **Spec:** §10.2
+- **Size:** M · **Depends on:** — · **Spec:** §10.2
 - **Scope:** Page through fields with more than 500 values; keep display order.
 - **Done when:** API takes offset and limit; UI loads more on scroll.
 - **Proved by:** `TestFieldPaging`.
@@ -736,42 +970,25 @@ List boxes, charts, tables and the browser test harness.
 
 - **Size:** M · **Depends on:** LT-104 · **Spec:** §5.8
 - **Scope:** Wildcard and numeric range search; `search` operation and `/api/search` for incremental results.
-- **Done when:** Endpoint stub gone; fixtures with search steps pass.
+- **Also covers:** Selection bar — Show current selections with per-field clear buttons and back/forward.
+- **Done when:** Endpoint stub gone; fixtures with search steps pass. Playwright test clears one field from the bar.
 - **Proved by:** `TestSearch`, `12-search.json`.
-
-### LT-703 · Selection bar
-
-- **Size:** S · **Depends on:** — · **Spec:** §10
-- **Scope:** Show current selections with per-field clear buttons and back/forward.
-- **Done when:** Playwright test clears one field from the bar.
-- **Proved by:** `web/tests/selection-bar.spec.ts`.
 
 ### LT-704 · List box virtual scrolling
 
 - **Size:** M · **Depends on:** LT-701 · **Spec:** §10
 - **Scope:** Render only visible rows so 1M-value fields scroll smoothly.
-- **Done when:** Scrolling a 1M-value list stays above 50 frames per second in Chrome.
+- **Also covers:** Keyboard selection — Arrow keys, shift-range selection, ctrl-toggle, Enter to confirm, Escape to cancel.
+- **Also covers:** Drag to select ranges — Drag across values in a list box to select a range.
+- **Done when:** Scrolling a 1M-value list stays above 50 frames per second in Chrome. Playwright keyboard test passes. Playwright drag test passes.
 - **Proved by:** `web/tests/scroll.spec.ts` with a frame-time probe.
-
-### LT-705 · Keyboard selection
-
-- **Size:** S · **Depends on:** LT-703 · **Spec:** §10
-- **Scope:** Arrow keys, shift-range selection, ctrl-toggle, Enter to confirm, Escape to cancel.
-- **Done when:** Playwright keyboard test passes.
-- **Proved by:** `web/tests/keyboard.spec.ts`.
-
-### LT-706 · Drag to select ranges
-
-- **Size:** S · **Depends on:** LT-704 · **Spec:** §10
-- **Scope:** Drag across values in a list box to select a range.
-- **Done when:** Playwright drag test passes.
-- **Proved by:** `web/tests/drag.spec.ts`.
 
 ### LT-707 · Table object
 
 - **Size:** M · **Depends on:** LT-501 · **Spec:** §10
 - **Scope:** Show a table of chosen fields restricted to associated rows, with sorting and paging.
-- **Done when:** Playwright test checks row counts after a selection.
+- **Also covers:** Value text escaping in UI — Values with markup characters, very long text and empty text render safely and legibly.
+- **Done when:** Playwright test checks row counts after a selection. Playwright test with awkward values.
 - **Proved by:** `web/tests/table.spec.ts`.
 
 ### LT-708 · Bar chart
@@ -792,19 +1009,15 @@ List boxes, charts, tables and the browser test harness.
 
 - **Size:** M · **Depends on:** LT-707 · **Spec:** §10
 - **Scope:** Arrange list boxes and charts on a grid; save layout with bookmarks.
-- **Done when:** Layout survives reload.
+- **Also covers:** Field picker — Choose which fields appear; search field names.
+- **Also covers:** Error and pending states in the UI — Show not-implemented responses as a quiet notice that names the task; never lose the previous view.
+- **Also covers:** State legend and accessibility — Legend for the five states; states distinguishable without colour (icons or patterns); ARIA roles for list boxes.
+- **Done when:** Layout survives reload. Playwright test hides and shows a field. Playwright test with a stubbed 501. Automated accessibility checks pass.
 - **Proved by:** `web/tests/layout.spec.ts`.
-
-### LT-711 · Field picker
-
-- **Size:** S · **Depends on:** — · **Spec:** §10
-- **Scope:** Choose which fields appear; search field names.
-- **Done when:** Playwright test hides and shows a field.
-- **Proved by:** `web/tests/fields.spec.ts`.
 
 ### LT-712 · Model viewer
 
-- **Size:** M · **Depends on:** LT-237 · **Spec:** §10
+- **Size:** M · **Depends on:** LT-236 · **Spec:** §10
 - **Scope:** Draw the table graph with tables, keys and synthetic keys.
 - **Done when:** Playwright test finds every table node.
 - **Proved by:** `web/tests/model.spec.ts`.
@@ -815,20 +1028,6 @@ List boxes, charts, tables and the browser test harness.
 - **Scope:** Edit and run a script from the browser; show the load log and errors with positions.
 - **Done when:** Script errors point at the right line in the editor.
 - **Proved by:** `web/tests/script.spec.ts`.
-
-### LT-714 · Error and pending states in the UI
-
-- **Size:** S · **Depends on:** — · **Spec:** §10.3
-- **Scope:** Show not-implemented responses as a quiet notice that names the task; never lose the previous view.
-- **Done when:** Playwright test with a stubbed 501.
-- **Proved by:** `web/tests/errors.spec.ts`.
-
-### LT-715 · State legend and accessibility
-
-- **Size:** S · **Depends on:** — · **Spec:** §5.2
-- **Scope:** Legend for the five states; states distinguishable without colour (icons or patterns); ARIA roles for list boxes.
-- **Done when:** Automated accessibility checks pass.
-- **Proved by:** `web/tests/a11y.spec.ts`.
 
 ### LT-716 · Playwright harness
 
@@ -844,6 +1043,48 @@ List boxes, charts, tables and the browser test harness.
 - **Done when:** Budget recorded in `tests/perf/ui-budgets.json` and met.
 - **Proved by:** `web/tests/perf.spec.ts`.
 
+### LT-721 · Canvas list boxes at scale
+
+- **Size:** L · **Depends on:** LT-704 · **Spec:** §10
+- **Scope:** Render list boxes with up to a million values on a canvas with smooth scrolling, frequency bars and state colours, fetching windows of values on demand.
+- **Done when:** Scrolling a 1M-value list box stays within the frame-time budget in Chrome.
+- **Proved by:** `LT-717` harness scenario `listbox-1m`.
+
+### LT-722 · Virtual table object at 10M rows
+
+- **Size:** L · **Depends on:** LT-707, LT-521 · **Spec:** §10
+- **Scope:** A straight table over the current state with server-side sorting and paging over 10M rows, column resizing and click-to-select on cells.
+- **Done when:** Sorting any column of the 10M-row model returns the first page within 500 ms.
+- **Proved by:** `TestTablePagingSorted`, harness scenario `table-10m`.
+
+### LT-723 · Charts with level of detail
+
+- **Size:** L · **Depends on:** LT-708, LT-709 · **Spec:** §10
+- **Scope:** Bar and line charts that downsample to screen resolution for 100k+ points while keeping exact values in tooltips and selections.
+- **Done when:** A 200k-point line chart renders within the frame budget and range selection selects exactly the covered values.
+- **Proved by:** harness scenario `line-200k`, `TestChartRangeSelect`.
+
+### LT-724 · Selecting on charts
+
+- **Size:** M · **Depends on:** LT-723 · **Spec:** §10
+- **Scope:** Click, shift-click and lasso selection on bars, points and axis labels, turned into field selections.
+- **Done when:** Browser tests confirm the resulting selections equal those made in list boxes.
+- **Proved by:** Playwright `chart-selection.spec.ts`.
+
+### LT-725 · Streaming state updates
+
+- **Size:** L · **Depends on:** LT-433, LT-421 · **Spec:** §10
+- **Scope:** Push state and chart updates to the browser as they finish, cancel stale recalculations when a newer click arrives, and keep the UI consistent.
+- **Done when:** Rapid click bursts never show a state older than the last click once settled.
+- **Proved by:** `TestStaleClickCancellation`, Playwright `click-burst.spec.ts`.
+
+### LT-726 · Pivot table UI
+
+- **Size:** L · **Depends on:** LT-530 · **Spec:** §10
+- **Scope:** Expand and collapse rows and columns, drag dimensions between axes and select on any cell.
+- **Done when:** Browser tests check expansion, totals and selection round trips.
+- **Proved by:** Playwright `pivot.spec.ts`.
+
 ## M7 · Performance
 
 Meeting the budgets in tests/perf/budgets.json.
@@ -853,7 +1094,8 @@ Meeting the budgets in tests/perf/budgets.json.
 
 - **Size:** M · **Depends on:** LT-401 · **Spec:** §13
 - **Scope:** Profile every budget with pprof, record the top costs in `docs/perf-notes.md`, fix the three largest.
-- **Done when:** Notes committed; measurable gains on at least three budgets.
+- **Also covers:** Budget regression check — `latbench -compare old.json` reports changes beyond 10% per budget.
+- **Done when:** Notes committed; measurable gains on at least three budgets. Two runs can be compared.
 - **Proved by:** `latbench`.
 
 ### LT-802 · Meet B04–B07 on 4 cores
@@ -891,25 +1133,12 @@ Meeting the budgets in tests/perf/budgets.json.
 - **Done when:** `latbench` M02 passes.
 - **Proved by:** `latbench`.
 
-### LT-807 · Budget regression check
-
-- **Size:** S · **Depends on:** — · **Spec:** §13.4
-- **Scope:** `latbench -compare old.json` reports changes beyond 10% per budget.
-- **Done when:** Two runs can be compared.
-- **Proved by:** `TestBenchCompare`.
-
-### LT-808 · Generator speed
-
-- **Size:** S · **Depends on:** — · **Spec:** §11
-- **Scope:** Generate the 10M-row star model in under 3 s on 4 cores without changing its content.
-- **Done when:** Content hash identical to the serial generator.
-- **Proved by:** `TestGenHash`.
-
 ### LT-809 · Load speed budget
 
 - **Size:** M · **Depends on:** LT-249 · **Spec:** §13
 - **Scope:** Budget L01: load the 10M-row star CSVs from `latgen` in under 20 s on 4 cores.
-- **Done when:** Budget added and met.
+- **Also covers:** Generator speed — Generate the 10M-row star model in under 3 s on 4 cores without changing its content.
+- **Done when:** Budget added and met. Content hash identical to the serial generator.
 - **Proved by:** `latbench -load`.
 
 ### LT-810 · 100M-row stretch run
@@ -919,23 +1148,45 @@ Meeting the budgets in tests/perf/budgets.json.
 - **Done when:** Results written to `docs/perf-notes.md`.
 - **Proved by:** Manual run script `tools/stretch.sh`.
 
+### LT-811 · 100M-row load within budget
+
+- **Size:** XL · **Depends on:** LT-125, LT-249 · **Spec:** §13
+- **Scope:** Generate, load and snapshot a 100M-row snowflake model within stated time and memory budgets on 4 cores.
+- **Done when:** Load from snapshot under 20 s, peak memory under 14 GB, all field states correct by the large suite.
+- **Proved by:** `latbench -rows 100000000`.
+
+### LT-812 · Sub-second recalculation at 100M rows
+
+- **Size:** XL · **Depends on:** LT-811, LT-450, LT-447 · **Spec:** §13
+- **Scope:** Bring every recalculation on the 100M-row model under one second at p95 on 4 cores.
+- **Done when:** The click-storm benchmark at 100M rows reports p95 under 1,000 ms with zero mismatches in the large suite.
+- **Proved by:** `latbench -suite clickstorm -rows 100000000`.
+
+### LT-813 · Click-storm benchmark
+
+- **Size:** L · **Depends on:** LT-408 · **Spec:** §13
+- **Scope:** A benchmark that replays 1,000 seeded random clicks (select, toggle, clear, alternate states) and reports the latency distribution and memory high-water mark.
+- **Done when:** Distribution and budgets are part of `make bench` and of `budgets.json`.
+- **Proved by:** `latbench -suite clickstorm`.
+
+### LT-814 · Cache-blocked scans
+
+- **Size:** L · **Depends on:** LT-448 · **Spec:** §8
+- **Scope:** Restructure scans so each worker processes cache-sized blocks across all plan steps that touch them, reducing passes over memory.
+- **Done when:** Memory traffic per recalculation drops by at least 30% as measured by bytes touched counters, with states unchanged.
+- **Proved by:** `BenchmarkBlockedScans`.
+
 ## M8 · Tooling and quality
 
 Fixtures, diagnostics and housekeeping.
 
 
-### LT-901 · Fixture authoring guide
-
-- **Size:** S · **Depends on:** — · **Spec:** §12.4
-- **Scope:** Document how to hand-work a fixture, with one fully worked example including the virtual table.
-- **Done when:** `tests/fixtures/README.md` covers it.
-- **Proved by:** Review.
-
 ### LT-902 · More hand-worked fixtures
 
-- **Size:** M · **Depends on:** LT-901 · **Spec:** §12.1
+- **Size:** M · **Depends on:** — · **Spec:** §12.1
 - **Scope:** Add at least eight fixtures: snowflake chain with selections at three tables, select-excluded across tables, dangling keys on both sides of a hub, numeric and text values with equal text, a model with three islands, a dimension with one value, a field present in only one row, and a 20-step sequence.
-- **Done when:** Reference passes all; each is checked by hand first.
+- **Also covers:** Fixture authoring guide — Document how to hand-work a fixture, with one fully worked example including the virtual table.
+- **Done when:** Reference passes all; each is checked by hand first. `tests/fixtures/README.md` covers it.
 - **Proved by:** `TestReferenceMatchesFixtures`.
 
 ### LT-903 · Fixture minimiser
@@ -945,39 +1196,13 @@ Fixtures, diagnostics and housekeeping.
 - **Done when:** `latconform -shrink` produces a small JSON case for a seeded failure.
 - **Proved by:** `TestShrinker`.
 
-### LT-904 · Reference performance guard
-
-- **Size:** S · **Depends on:** — · **Spec:** §12
-- **Scope:** Refuse models whose virtual table would exceed a row limit, with a clear message, instead of running out of memory.
-- **Done when:** Limit configurable; message names the limit.
-- **Proved by:** `TestReferenceLimit`.
-
-### LT-905 · Conformance JSON history
-
-- **Size:** S · **Depends on:** — · **Spec:** §12
-- **Scope:** `latconform -json` output can be diffed against a previous run to show newly passing and newly failing cases.
-- **Done when:** `latconform -compare old.json` works.
-- **Proved by:** `TestConformCompare`.
-
-### LT-906 · Golden API responses
-
-- **Size:** S · **Depends on:** — · **Spec:** §10
-- **Scope:** Golden JSON files for each endpoint on a fixed generated model.
-- **Done when:** `go test ./internal/api -update` refreshes them.
-- **Proved by:** `TestGoldenAPI`.
-
-### LT-907 · Server configuration
-
-- **Size:** S · **Depends on:** — · **Spec:** §10
-- **Scope:** Configuration file for address, web directory, model source and limits; flags override.
-- **Done when:** Documented in README.
-- **Proved by:** `TestConfig`.
-
 ### LT-908 · Request limits and timeouts
 
-- **Size:** S · **Depends on:** — · **Spec:** §10
+- **Size:** M · **Depends on:** — · **Spec:** §10
 - **Scope:** Body size limits, per-request time limits, and graceful shutdown.
-- **Done when:** Server shuts down cleanly on SIGINT during a long computation.
+- **Also covers:** Golden API responses — Golden JSON files for each endpoint on a fixed generated model.
+- **Also covers:** Server configuration — Configuration file for address, web directory, model source and limits; flags override.
+- **Done when:** Server shuts down cleanly on SIGINT during a long computation. `go test ./internal/api -update` refreshes them. Documented in README.
 - **Proved by:** `TestShutdown`.
 
 ### LT-909 · CLI query tool
@@ -991,40 +1216,59 @@ Fixtures, diagnostics and housekeeping.
 
 - **Size:** M · **Depends on:** LT-501,LT-401 · **Spec:** —
 - **Scope:** Update README status, ARCHITECTURE and SPEC to match what was built; add a tutorial loading the generated star model.
-- **Done when:** Docs reviewed against the code.
+- **Also covers:** Example scripts — Three worked example models under `examples/` (retail, school timetable, library loans), all with generated data.
+- **Done when:** Docs reviewed against the code. Each loads and has a README.
 - **Proved by:** Review.
-
-### LT-911 · Example scripts
-
-- **Size:** S · **Depends on:** LT-202 · **Spec:** §6
-- **Scope:** Three worked example models under `examples/` (retail, school timetable, library loans), all with generated data.
-- **Done when:** Each loads and has a README.
-- **Proved by:** `TestExamplesLoad`.
 
 ### LT-912 · Continuous checks script
 
-- **Size:** S · **Depends on:** — · **Spec:** —
+- **Size:** M · **Depends on:** — · **Spec:** —
 - **Scope:** `tools/check.sh` runs format, vet, tests, conformance and a small bench, and prints one summary.
-- **Done when:** Script works offline.
+- **Also covers:** Reference performance guard — Refuse models whose virtual table would exceed a row limit, with a clear message, instead of running out of memory.
+- **Also covers:** Conformance JSON history — `latconform -json` output can be diffed against a previous run to show newly passing and newly failing cases.
+- **Done when:** Script works offline. Limit configurable; message names the limit. `latconform -compare old.json` works.
 - **Proved by:** Manual.
 
 ### LT-913 · Race detector clean
 
-- **Size:** S · **Depends on:** LT-421 · **Spec:** §8.3
+- **Size:** M · **Depends on:** LT-421 · **Spec:** §8.3
 - **Scope:** `go test -race ./...` passes on Linux.
-- **Done when:** No races reported.
+- **Also covers:** Memory leak check — Repeated selections for ten minutes keep heap flat within 5%.
+- **Done when:** No races reported. Soak test passes.
 - **Proved by:** `go test -race`.
 
-### LT-914 · Memory leak check
+### LT-921 · Many concurrent sessions
 
-- **Size:** S · **Depends on:** LT-431 · **Spec:** §8.4
-- **Scope:** Repeated selections for ten minutes keep heap flat within 5%.
-- **Done when:** Soak test passes.
-- **Proved by:** `TestSoak` (behind a flag).
+- **Size:** L · **Depends on:** LT-431 · **Spec:** §10
+- **Scope:** Serve at least 100 concurrent sessions on one loaded model, each with its own selection state and alternate states, sharing data and bounding per-session memory.
+- **Done when:** A load test of 100 sessions running click storms keeps p95 within twice the single-session budget.
+- **Proved by:** `TestConcurrentSessions`, `latbench -sessions 100`.
 
-### LT-915 · Value text escaping in UI
+### LT-922 · Session persistence
 
-- **Size:** S · **Depends on:** — · **Spec:** §10
-- **Scope:** Values with markup characters, very long text and empty text render safely and legibly.
-- **Done when:** Playwright test with awkward values.
-- **Proved by:** `web/tests/values.spec.ts`.
+- **Size:** M · **Depends on:** LT-921, LT-611 · **Spec:** §10
+- **Scope:** Persist session state and bookmarks to disk and restore them after a restart, mapping values by identity across reloads.
+- **Done when:** Restored sessions show identical states after a server restart.
+- **Proved by:** `TestSessionRestore`.
+
+### LT-931 · Generator: deep snowflakes and bridges
+
+- **Size:** L · **Depends on:** LT-408 · **Spec:** §11
+- **Scope:** Generate snowflake models of 12+ tables with many-to-many bridges, controllable skew, orphan rates and missing keys, at up to 100M fact rows.
+- **Done when:** Generated models are seeded, reproducible and documented, and each knob shows its effect in the model report.
+- **Proved by:** `TestGeneratorKnobs`.
+
+### LT-932 · Generator: troublesome associations at scale
+
+- **Size:** M · **Depends on:** LT-931 · **Spec:** §11
+- **Scope:** Generate large models that contain synthetic keys, near-loops and loosely coupled tables, to exercise the association rules under load.
+- **Done when:** Every generated case is classified correctly by the association report.
+- **Proved by:** `TestGeneratorAssociations`.
+
+### LT-933 · Generator: write snapshots directly
+
+- **Size:** L · **Depends on:** LT-121, LT-931 · **Spec:** §11
+- **Scope:** Stream generated rows straight into the snapshot format without CSV, keeping memory bounded for 100M-row models.
+- **Done when:** Generating a 100M-row snapshot uses under 4 GB of memory.
+- **Proved by:** `latgen -snapshot` memory check.
+
